@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>BODYVERSE</title>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif&family=IBM+Plex+Sans+Arabic:wght@300;500&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#090B0D;--panel:#111519;--line:#2a343b;--amber:#D7A65D;--cyan:#69DCEB;--bone:#E8E5DD;--mute:#89939B}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--bone);font:300 16px/1.7 'IBM Plex Sans Arabic',sans-serif;padding:env(safe-area-inset-top) 16px 90px}
+h1{font:400 32px 'Instrument Serif',serif;margin:12px 0}
+h2{font-weight:500;font-size:19px;color:var(--amber);margin:16px 0 8px}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--panel);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;border:0;border-radius:0}
+button,input,select,textarea{font:inherit;color:var(--bone);background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:10px;min-height:44px}
+button{cursor:pointer}
+button.on,.save{border-color:var(--cyan);color:var(--cyan)}
+input,select,textarea{width:100%;margin-bottom:8px}
+section{display:none;max-width:1000px;margin:auto}
+section.on{display:block}
+#stage{height:62vh;touch-action:none;background:radial-gradient(#171D21,#090B0D 70%);border:1px solid var(--line)}
+.item{border-bottom:1px solid var(--line);padding:10px 0;white-space:pre-wrap}
+small{color:var(--mute)}
+svg{width:100%;height:140px}
+@media(min-width:800px){#atlas.on{display:grid;grid-template-columns:1.3fr 1fr;gap:20px}}
+</style>
+</head>
+<body>
+<h1>BODYVERSE</h1>
+
+<section id="atlas" class="on">
+ <div>
+  <div id="stage"></div>
+  <button id="front">من الأمام</button> <button id="back">من الخلف</button>
+  <button id="zin">تكبير</button> <button id="zout">تصغير</button><br>
+  <small>اسحبي لتدوير الجسم واضغطي على منطقة. المجسم تمثيل تعليمي مبسط وليس تصويرًا طبيًا.</small>
+ </div>
+ <div>
+  <h2 id="region">اختاري منطقة من الجسم</h2>
+  <div id="form" hidden>
+   <input id="title" placeholder="عنوان الملاحظة">
+   <textarea id="note" placeholder="التفاصيل"></textarea>
+   <select id="level"><option>أهمية منخفضة</option><option>أهمية متوسطة</option><option>أهمية عالية</option></select>
+   <button class="save" id="addNote">حفظ الملاحظة</button>
+  </div>
+  <div id="notes"></div>
+ </div>
+</section>
+
+<section id="data">
+ <h2>قياساتي</h2>
+ <input id="age" type="number" placeholder="العمر (اختياري)">
+ <input id="height" type="number" placeholder="الطول بالسنتيمتر (اختياري)">
+ <input id="weight" type="number" placeholder="الوزن بالكيلو">
+ <input id="waist" type="number" placeholder="محيط الخصر بالسنتيمتر">
+ <input id="hip" type="number" placeholder="محيط الورك بالسنتيمتر">
+ <button class="save" id="addM">حفظ القياس</button>
+ <div id="summary"></div><div id="chart"></div><div id="ms"></div>
+</section>
+
+<section id="weather">
+ <h2>طقس الجسم اليوم</h2>
+ <label>الطاقة <input type="range" min="1" max="5" id="energy"></label>
+ <label>المزاج <input type="range" min="1" max="5" id="mood"></label>
+ <label>التوتر <input type="range" min="1" max="5" id="stress"></label>
+ <input id="sleep" type="number" placeholder="ساعات النوم">
+ <button class="save" id="addW">حفظ اليوم</button>
+ <small>يعرض ما تسجلينه أنتِ فقط. 1 تعني قليل و5 تعني كثير.</small>
+ <div id="ws"></div>
+</section>
+
+<section id="me">
+ <h2>خصوصيتي</h2>
+ <p>بياناتك محفوظة في متصفح هذا الجهاز فقط. إذا مسحتِ بيانات المتصفح تنحذف، فخذي نسخة من وقت لآخر.</p>
+ <button id="export">نسخ بياناتي</button> <button id="wipe">حذف كل البيانات</button>
+ <textarea id="out" rows="8" hidden></textarea>
+</section>
+
+<nav>
+ <button data-t="atlas" class="on">الأطلس</button><button data-t="data">بياناتي</button><button data-t="weather">الطقس</button><button data-t="me">ملفي</button>
+</nav>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+let db={notes:[],m:[],w:[]};
+try{db=JSON.parse(localStorage.getItem('bodyverse'))||db}catch(e){}
+const save=()=>{try{localStorage.setItem('bodyverse',JSON.stringify(db))}catch(e){alert('تعذر الحفظ في هذا المتصفح')}};
+const today=()=>new Date().toLocaleDateString('en-CA');
+let region='',point=null,draw3d=()=>{};
+
+function list(box,arr,text){
+ $(box).textContent='';
+ arr.slice().reverse().forEach(x=>{
+  const d=document.createElement('div'),b=document.createElement('button');
+  d.className='item';d.textContent=text(x)+'\n';
+  b.textContent='حذف';
+  b.onclick=()=>{if(confirm('تأكيد الحذف؟')){arr.splice(arr.indexOf(x),1);save();render()}};
+  d.append(b);$(box).append(d);
+ });
+}
+function render(){
+ list('notes',db.notes,n=>`${n.region}: ${n.title}\n${n.note}\n${n.level}، ${n.date}`);
+ list('ms',db.m,m=>`${m.date}: الوزن ${m.weight||'-'}، الخصر ${m.waist||'-'}، الورك ${m.hip||'-'}`);
+ list('ws',db.w,w=>`${w.date}: ${w.energy>3&&w.stress<3?'☀️ صافٍ':w.stress>3?'🌩️ مشحون':'⛅ متقلب'}\nالطاقة ${w.energy}، المزاج ${w.mood}، التوتر ${w.stress}، النوم ${w.sleep||'-'} ساعة`);
+ const w=db.m.filter(m=>m.weight),last=w[w.length-1];
+ let s=w.length?'':'سجلي وزنك مرتين على الأقل ليظهر الرسم.';
+ if(last){
+  s=`آخر وزن: ${last.weight} كجم. التغير منذ أول قياس: ${(last.weight-w[0].weight).toFixed(1)} كجم.`;
+  if(last.age>=20&&last.height)s+=` مؤشر كتلة الجسم: ${(last.weight/(last.height/100)**2).toFixed(1)} (رقم تقريبي لا يحكم على صحتك وحده).`;
+ }
+ $('summary').textContent=s;
+ $('chart').innerHTML='';
+ if(w.length>1){
+  const v=w.map(m=>+m.weight),lo=Math.min(...v),r=Math.max(...v)-lo||1;
+  $('chart').innerHTML=`<small>الوزن (كجم) من ${w[0].date} إلى ${last.date}، أدنى ${lo} وأعلى ${Math.max(...v)}</small><svg viewBox="0 0 300 100" preserveAspectRatio="none" style="direction:ltr"><polyline fill="none" stroke="#69DCEB" stroke-width="2" points="${v.map((y,i)=>i*300/(v.length-1)+','+(90-(y-lo)/r*80)).join(' ')}"/></svg>`;
+ }
+ draw3d();
+}
+
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
+ document.querySelectorAll('nav button,section').forEach(x=>x.classList.remove('on'));
+ b.classList.add('on');$(b.dataset.t).classList.add('on');scrollTo(0,0);
+ dispatchEvent(new Event('resize'));
+});
+$('addNote').onclick=()=>{
+ if(!$('title').value.trim())return alert('اكتبي عنوان الملاحظة');
+ db.notes.push({region,point,title:$('title').value,note:$('note').value,level:$('level').value,date:today()});
+ $('title').value=$('note').value='';save();render();
+};
+$('addM').onclick=()=>{
+ const m={date:today()};
+ ['age','height','weight','waist','hip'].forEach(k=>m[k]=$(k).value);
+ if(!m.weight&&!m.waist&&!m.hip)return alert('أدخلي قياسًا واحدًا على الأقل');
+ if([m.age,m.height,m.weight,m.waist,m.hip].some(v=>v<0))return alert('القيم لازم تكون موجبة');
+ db.m.push(m);save();render();
+};
+$('addW').onclick=()=>{
+ const w={date:today()};
+ ['energy','mood','stress','sleep'].forEach(k=>w[k]=$(k).value);
+ db.w=db.w.filter(x=>x.date!==w.date);db.w.push(w);save();render();
+};
+$('export').onclick=()=>{$('out').hidden=false;$('out').value=JSON.stringify(db,null,1);$('out').select();navigator.clipboard&&navigator.clipboard.writeText($('out').value)};
+$('wipe').onclick=()=>{if(confirm('حذف كل بياناتك نهائيًا؟')){db={notes:[],m:[],w:[]};save();render();$('out').value=''}};
+
+function init3d(){
+ const st=$('stage'),scene=new THREE.Scene(),cam=new THREE.PerspectiveCamera(35,1,.1,100);
+ const R=new THREE.WebGLRenderer({antialias:true,alpha:true});
+ R.setPixelRatio(Math.min(devicePixelRatio,2));st.append(R.domElement);
+ scene.add(new THREE.HemisphereLight(0xbfefff,0x20140a,.9));
+ const sun=new THREE.DirectionalLight(0xffe2b5,.6);sun.position.set(3,4,5);scene.add(sun);
+ const body=new THREE.Group(),marks=new THREE.Group(),parts=[];scene.add(body);body.add(marks);
+ // كل جزء: اسم، مقاطع [نصف القطر، الارتفاع]، موضع أفقي، تسطيح
+ function part(name,pr,x=0,flat=1,z=0){
+  const pts=new THREE.SplineCurve(pr.map(p=>new THREE.Vector2(p[0],p[1]))).getPoints(30);
+  const o=new THREE.Mesh(new THREE.LatheGeometry(pts,32),new THREE.MeshStandardMaterial({color:0x8d9aa3,roughness:.6,side:THREE.DoubleSide}));
+  o.position.set(x,0,z);o.scale.z=flat;o.name=name;body.add(o);parts.push(o);
+ }
+ part('الرأس',[[0,2.62],[.17,2.7],[.24,2.92],[.2,3.12],[0,3.2]]);
+ part('الرقبة',[[.12,2.42],[.1,2.55],[.11,2.7]]);
+ part('الصدر',[[.34,1.65],[.43,1.95],[.5,2.2],[.38,2.38],[.11,2.47]],0,.55);
+ part('البطن والخصر',[[.39,1.1],[.31,1.35],[.34,1.66]],0,.6);
+ part('الحوض والوركين',[[0,.66],[.3,.75],[.44,.95],[.39,1.11]],0,.62);
+ [-1,1].forEach(s=>{
+  const side=s<0?' اليمنى':' اليسرى';
+  part('الكتف'+side.replace('ى',''),[[0,2.02],[.15,2.12],[.17,2.24],[0,2.39]],s*.52,.8);
+  part('العضد'+side.replace('ى',''),[[.085,1.58],[.12,1.85],[.13,2.2]],s*.6);
+  part('الساعد'+side.replace('ى',''),[[.055,.95],[.1,1.38],[.085,1.6]],s*.66);
+  part('اليد'+side,[[0,.63],[.07,.72],[.085,.84],[.05,.96]],s*.67,.45);
+  part('الفخذ'+side.replace('ى',''),[[.13,-.12],[.17,.3],[.23,.75],[.19,.98]],s*.23);
+  part('الركبة'+side,[[.115,-.32],[.14,-.22],[.13,-.11]],s*.23);
+  part('الساق'+side,[[.07,-1.12],[.09,-.9],[.15,-.55],[.115,-.31]],s*.23);
+  part('القدم'+side,[[0,-1.32],[.11,-1.28],[.1,-1.18],[.07,-1.11]],s*.23,2,.08);
+ });
+ body.position.y=-.95;
+ let dist=8,sel=null,down=null,prev=null,pinch=0;const touches={};
+ const paint=()=>R.render(scene,cam);
+ const size=()=>{const w=st.clientWidth,h=st.clientHeight;if(!w)return;R.setSize(w,h);cam.aspect=w/h;cam.position.z=dist;cam.updateProjectionMatrix();paint()};
+ const zoom=f=>{dist=Math.min(12,Math.max(3,dist*f));size()};
+ draw3d=()=>{
+  marks.clear();
+  db.notes.forEach(n=>{if(!n.point)return;const d=new THREE.Mesh(new THREE.SphereGeometry(.035),new THREE.MeshBasicMaterial({color:0xD7A65D}));d.position.fromArray(n.point);marks.add(d)});
+  paint();
+ };
+ function pick(e){
+  const r=st.getBoundingClientRect(),ray=new THREE.Raycaster();
+  ray.setFromCamera({x:(e.clientX-r.left)/r.width*2-1,y:-(e.clientY-r.top)/r.height*2+1},cam);
+  const hit=ray.intersectObjects(parts)[0];if(!hit)return;
+  if(sel)sel.material.emissive.set(0);
+  sel=hit.object;sel.material.emissive.set(0x6b4a18);
+  const p=body.worldToLocal(hit.point.clone());point=p.toArray();
+  region=sel.name;
+  if(p.z<0&&region==='الصدر')region='أعلى الظهر';
+  if(p.z<0&&region==='البطن والخصر')region='أسفل الظهر';
+  if(p.z>0&&region==='الرأس')region='الوجه';
+  $('region').textContent=region;$('form').hidden=false;paint();
+ }
+ st.onpointerdown=e=>{st.setPointerCapture(e.pointerId);touches[e.pointerId]=e;down=prev=e;pinch=0};
+ st.onpointermove=e=>{
+  if(!touches[e.pointerId])return;touches[e.pointerId]=e;
+  const t=Object.values(touches);
+  if(t.length>1){const d=Math.hypot(t[0].clientX-t[1].clientX,t[0].clientY-t[1].clientY);if(pinch)zoom(pinch/d);pinch=d;down=null;return}
+  body.rotation.y+=(e.clientX-prev.clientX)*.01;prev=e;paint();
+ };
+ st.onpointerup=e=>{delete touches[e.pointerId];if(down&&Math.hypot(e.clientX-down.clientX,e.clientY-down.clientY)<8)pick(e);down=null};
+ st.onpointercancel=e=>{delete touches[e.pointerId]};
+ $('front').onclick=()=>{body.rotation.y=0;paint()};
+ $('back').onclick=()=>{body.rotation.y=Math.PI;paint()};
+ $('zin').onclick=()=>zoom(.85);$('zout').onclick=()=>zoom(1.18);
+ addEventListener('resize',size);size();
+}
+try{init3d()}catch(e){$('stage').textContent='تعذر عرض المجسم ثلاثي الأبعاد. جربي تحديث الصفحة.'}
+render();
+</script>
+</body>
+</html>
